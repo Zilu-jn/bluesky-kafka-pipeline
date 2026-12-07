@@ -8,7 +8,7 @@ import os
 from dotenv import load_dotenv
 from kafka import KafkaConsumer
 
-from db import connect
+from db import connect, save_rows
 
 load_dotenv()
 consumer = KafkaConsumer(
@@ -37,10 +37,8 @@ while True:
         continue
     for row in rows:                          # Postgres text cannot contain NUL characters
         row["text"] = row["text"].replace("\x00", "")
-    with conn.cursor() as cur:
-        cur.executemany(INSERT, rows)
-    conn.commit()
-    consumer.commit()
+    conn = save_rows(conn, INSERT, rows)
+    consumer.commit()                         # Kafka offsets are committed only after the save
     if (total + len(rows)) // 1000 > total // 1000:
         print(f"stored {total + len(rows):,} posts so far")
     total += len(rows)

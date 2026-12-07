@@ -1,6 +1,6 @@
 # 🦋 Bluesky Live Posts: Real-Time Streaming Pipeline with Kafka
 
-**Live dashboard:** https://YOUR-APP.streamlit.app  ← *replace with your Streamlit Cloud URL after deploying*
+**Live dashboard:** https://bluesky-live-posts.streamlit.app
 
 ## Story
 
@@ -63,7 +63,8 @@ evenly across the 3 partitions.
 
 Because the two consumers are in **different consumer groups**, each one receives its own full copy
 of the stream. Both commit their Kafka offsets only after the database commit, so a crash never loses
-a post.
+a post. If the cloud database drops the connection, the consumers reconnect and retry the same batch
+(`save_rows` in `db.py`); any posts that arrived meanwhile wait in Kafka and are caught up afterwards.
 
 ## How to run
 

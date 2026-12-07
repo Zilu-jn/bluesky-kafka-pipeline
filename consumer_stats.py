@@ -11,7 +11,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 from kafka import KafkaConsumer
 
-from db import connect
+from db import connect, save_rows
 
 load_dotenv()
 consumer = KafkaConsumer(
@@ -50,8 +50,6 @@ while True:
         t[2] += p["has_media"]
         t[3] += p["text_length"]
 
-    with conn.cursor() as cur:
-        cur.executemany(UPSERT, [(m, lang, *vals) for (m, lang), vals in totals.items()])
-    conn.commit()
+    conn = save_rows(conn, UPSERT, [(m, lang, *vals) for (m, lang), vals in totals.items()])
     consumer.commit()
     print(f"updated {len(totals)} minute/language rows from {len(posts)} posts")
