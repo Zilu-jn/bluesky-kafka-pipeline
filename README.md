@@ -55,7 +55,7 @@ flowchart LR
 | 2. Kafka | `docker-compose.yml` | Single-node Kafka (KRaft). Topic **`bluesky-posts`** with 3 partitions |
 | 3. Database | `consumer_db.py`, `db.py` | Consumer group **`bluesky-db-writer`** inserts every post into the `posts` table (one column per event field) |
 | 4. Stream processing | `consumer_stats.py` | Consumer group **`bluesky-stats`** reads the same topic and keeps **posts per minute by language** (also replies, posts with media, total length) in a second table, `posts_per_minute`, updated with every batch |
-| 5. Dashboard | `dashboard.py` | Streamlit page that re-queries Postgres every 5 seconds (`st.fragment(run_every="5s")`), with no manual reload |
+| 5. Dashboard | `dashboard.py` | Streamlit page that re-queries Postgres every 5 seconds (`st.fragment(run_every="5s")`), with no manual reload. Its "last N minutes" windows are counted back from the newest post, so when the producer is stopped the page shows a "paused" banner and keeps the last data instead of going empty |
 
 **Message key:** the key is `author_did`. This sends all posts from the same author to the same
 partition, so each author's posts stay in order, while the many different authors spread the load

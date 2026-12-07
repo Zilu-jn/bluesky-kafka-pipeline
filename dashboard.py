@@ -20,9 +20,9 @@ def database_url():
         return os.getenv("DATABASE_URL", "postgresql://bluesky:bluesky@localhost:5432/bluesky")
 
 
-def query(conn, sql):
+def query(conn, sql, params=None):
     with conn.cursor() as cur:
-        cur.execute(sql)
+        cur.execute(sql, params)
         return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
 
 
@@ -33,16 +33,31 @@ st.caption("New Bluesky posts → Kafka topic `bluesky-posts` → Postgres → t
 @st.fragment(run_every="5s")
 def live_view():
     with psycopg.connect(database_url()) as conn:
+        # All "last N minutes" windows are measured back from the newest post, not from the
+        # clock, so the page still shows the latest data when the producer is stopped.
+        status = query(conn, "SELECT count(*) AS n, max(event_time) AS latest, now() AS now FROM posts").iloc[0]
+        total, latest = status.n, status.latest
+        if latest is None or pd.isna(latest):
+            st.info("No posts yet... start the producer and consumers.")
+            return
+        latest = pd.Timestamp(latest).tz_convert("UTC")
+        t = {"t": latest}
+        age = (status.now - latest).total_seconds()
+        if age < 120:
+            st.success(f"🟢 Live: newest post arrived {age:.0f} s ago.")
+        else:
+            st.warning(f"⏸️ The stream is paused. Showing the last data received "
+                       f"(newest post: {latest:%Y-%m-%d %H:%M} UTC); time windows are counted back from it.")
+
         # ---- summary numbers ------------------------------------------------------
-        total = query(conn, "SELECT count(*) AS n FROM posts")["n"][0]
         recent = query(conn, """
-            SELECT count(*) FILTER (WHERE event_time > now() - interval '1 minute') AS last_minute,
+            SELECT count(*) FILTER (WHERE event_time > %(t)s::timestamptz - interval '1 minute') AS last_minute,
                    count(*)                                                       AS posts,
                    avg((post_type = 'reply')::int) * 100                          AS reply_pct,
                    avg(has_media::int) * 100                                      AS media_pct,
                    count(DISTINCT lang)                                           AS languages
-            FROM posts WHERE event_time > now() - interval '10 minutes'
-        """).iloc[0]
+            FROM posts WHERE event_time > %(t)s::timestamptz - interval '10 minutes'
+        """, t).iloc[0]
 
         c1, c2, c3, c4, c5 = st.columns(5)
         c1.metric("Posts stored (all time)", f"{total:,}")
@@ -56,14 +71,14 @@ def live_view():
         per_minute = query(conn, """
             WITH top AS (
                 SELECT lang FROM posts_per_minute
-                WHERE minute > now() - interval '30 minutes'
+                WHERE minute > %(t)s::timestamptz - interval '30 minutes'
                 GROUP BY lang ORDER BY sum(post_count) DESC LIMIT 5)
             SELECT minute, lang, post_count FROM posts_per_minute
-            WHERE minute > now() - interval '30 minutes'
-              AND minute < date_trunc('minute', now())          -- completed minutes only
+            WHERE minute > %(t)s::timestamptz - interval '30 minutes'
+              AND minute < date_trunc('minute', %(t)s::timestamptz)          -- completed minutes only
               AND lang IN (SELECT lang FROM top)
             ORDER BY minute
-        """)
+        """, t)
         if per_minute.empty:
             st.info("Waiting for the first full minute of data... start the producer and consumers.")
         else:
@@ -77,25 +92,25 @@ def live_view():
             st.subheader("Top languages")
             langs = query(conn, """
                 SELECT lang, count(*) AS posts FROM posts
-                WHERE event_time > now() - interval '10 minutes'
+                WHERE event_time > %(t)s::timestamptz - interval '10 minutes'
                 GROUP BY lang ORDER BY posts DESC LIMIT 10
-            """)
+            """, t)
             st.bar_chart(langs, x="lang", y="posts", horizontal=True, sort="-posts")
         with middle:
             st.subheader("Post types")
             types = query(conn, """
                 SELECT post_type, count(*) AS posts FROM posts
-                WHERE event_time > now() - interval '10 minutes'
+                WHERE event_time > %(t)s::timestamptz - interval '10 minutes'
                 GROUP BY post_type
-            """)
+            """, t)
             st.bar_chart(types, x="post_type", y="posts")
         with right:
             st.subheader("Post length (characters)")
             lengths = query(conn, """
                 SELECT least(text_length / 50 * 50, 300) AS length_bucket, count(*) AS posts
-                FROM posts WHERE event_time > now() - interval '10 minutes'
+                FROM posts WHERE event_time > %(t)s::timestamptz - interval '10 minutes'
                 GROUP BY 1 ORDER BY 1
-            """)
+            """, t)
             lengths["length_bucket"] = lengths["length_bucket"].map(
                 lambda b: "300+" if b >= 300 else f"{b}-{b + 49}")
             st.bar_chart(lengths, x="length_bucket", y="posts", sort=False)
