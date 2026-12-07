@@ -1,0 +1,19 @@
+services:
+  kafka:
+    image: apache/kafka:3.9.1        # single-node Kafka in KRaft mode (no ZooKeeper)
+    ports:
+      - "9092:9092"
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: bluesky
+      POSTGRES_PASSWORD: bluesky
+      POSTGRES_DB: bluesky
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

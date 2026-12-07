@@ -1,0 +1,6 @@
+kafka-python==3.0.13
+websockets
+psycopg[binary]
+python-dotenv
+streamlit>=1.40
+pandas
